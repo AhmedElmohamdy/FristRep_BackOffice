@@ -5,9 +5,10 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Product;
 use App\Repositories\Interfaces\ProductRepositoryInterface;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class ProductService
 {
@@ -20,12 +21,12 @@ class ProductService
     public function getProducts(
         bool    $archived   = false,
         ?string $search     = null,
-        ?string $categoryId = null
+        ?string $categoryId = null,
     ): LengthAwarePaginator {
         return $this->productRepository->getAll(
             archived:   $archived,
             search:     $search,
-            categoryId: $categoryId
+            categoryId: $categoryId,
         );
     }
 
@@ -38,7 +39,6 @@ class ProductService
     {
         $product = $this->productRepository->create($data);
 
-        // ─── Upload images via ProductImageService ─
         if (!empty($images)) {
             $this->productImageService->uploadImages($product, $images);
         }
@@ -53,9 +53,13 @@ class ProductService
 
     public function updateProduct(Product $product, array $data, array $newImages = []): Product
     {
-        $product = $this->productRepository->update($product, $data);
+        // ─── Direct DB update to avoid repository issues ─
+        DB::table('products')
+            ->where('id', $product->id)
+            ->update(array_merge($data, ['updated_at' => now()]));
 
-        // ─── Upload new images via ProductImageService
+        $product->fill($data);
+
         if (!empty($newImages)) {
             $this->productImageService->uploadImages($product, $newImages);
         }

@@ -6,22 +6,21 @@ use App\Http\Requests\Product\StoreProductRequest;
 use App\Http\Requests\Product\UpdateProductRequest;
 use App\Services\ProductService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
-use app\Models\Product;
 
 class ProductController extends Controller
 {
     public function __construct(
-        protected ProductService $productService
-    ) {
-    }
+        protected ProductService $productService,
+    ) {}
 
     public function index(): View
     {
         $products = $this->productService->getProducts(
-            archived: request()->input('Archived') == 'true',
-            search: request()->input('search'),
-            categoryId: request()->input('category')
+            archived:   request()->boolean('archived'),
+            search:     request()->input('search'),
+            categoryId: request()->input('category'),
         );
 
         $categories = $this->productService->getCategories();
@@ -32,20 +31,13 @@ class ProductController extends Controller
     public function create(): View
     {
         $categories = $this->productService->getCategories();
-
         return view('Products.Create', compact('categories'));
     }
 
     public function store(StoreProductRequest $request): RedirectResponse
     {
-        $data = $request->validated();
-
-        // ─── Extract images from request ──────────────
-        $images = $request->hasFile('images')
-            ? $request->file('images')   // array of files
-            : [];
-
-        // ─── Remove images from data array ────────────
+        $data   = $request->validated();
+        $images = $request->hasFile('images') ? $request->file('images') : [];
         unset($data['images']);
 
         $this->productService->createProduct($data, $images);
@@ -55,21 +47,24 @@ class ProductController extends Controller
             ->with('success', 'Product created successfully!');
     }
 
-    public function edit(string $id): View
+    public function show(string $id): View
     {
         $product = $this->productService->findProduct($id);
-        $categories = $this->productService->getCategories();
+        return view('Products.Show', compact('product'));
+    }
 
+    public function edit(string $id): View
+    {
+        $product    = $this->productService->findProduct($id);
+        $categories = $this->productService->getCategories();
         return view('Products.Edit', compact('product', 'categories'));
     }
 
-    public function update(UpdateProductRequest $request, Product $product): RedirectResponse
+    public function update(UpdateProductRequest $request, string $id): RedirectResponse
     {
-        $data = $request->validated();
-        $newImages = $request->hasFile('images')
-            ? $request->file('images')
-            : [];
-
+        $product   = $this->productService->findProduct($id);
+        $data      = $request->validated();
+        $newImages = $request->hasFile('images') ? $request->file('images') : [];
         unset($data['images']);
 
         $this->productService->updateProduct($product, $data, $newImages);
@@ -77,11 +72,6 @@ class ProductController extends Controller
         return redirect()
             ->route('products.index')
             ->with('success', 'Product updated successfully!');
-    }
-    public function show(string $id): View
-    {
-        $product = $this->productService->findProduct($id);
-        return view('Products.Show', compact('product'));
     }
 
     public function archive(string $id): RedirectResponse
@@ -98,7 +88,7 @@ class ProductController extends Controller
         $this->productService->restoreProduct($id);
 
         return redirect()
-            ->route('products.index', ['Archived' => 'true'])
+            ->route('products.index')
             ->with('success', 'Product restored successfully!');
     }
 }

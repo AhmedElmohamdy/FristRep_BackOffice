@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
-use App\Jobs\UploadImagesToCloudinary;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Repositories\Interfaces\ProductImageRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class ProductImageService
 {
@@ -23,26 +25,33 @@ class ProductImageService
 
     public function uploadImages(Product $product, array $images): void
     {
-        $tempPaths     = [];
         $existingCount = $product->images()->count();
 
-        foreach ($images as $image) {
-            if ($image instanceof UploadedFile) {
-                // ─── Save to temp storage ──────────
-                $tempPath = $image->store('temp/uploads', 'local');
-                $fullPath = storage_path('app/' . $tempPath);
-                $tempPaths[] = $fullPath;
-            }
-        }
+        foreach ($images as $index => $image) {
+            if (!$image instanceof UploadedFile) continue;
 
-        if (!empty($tempPaths)) {
-            // ─── Dispatch to queue (background) ───
-            UploadImagesToCloudinary::dispatch(
-                $product->id,
-                $tempPaths,
-                'store/products',
-                $existingCount,
-            );
+            try {
+                // ─── Upload directly from getRealPath ──
+                $url = $this->cloudinary->upload($image, 'store/products');
+
+                Log::info('Product image uploaded', ['url' => $url]);
+
+                // ─── Save to DB ────────────────────────
+                DB::table('product_images')->insert([
+                    'id'         => Str::uuid()->toString(),
+                    'product_id' => $product->id,
+                    'image'      => $url,
+                    'is_primary' => $existingCount === 0 && $index === 0,
+                    'sort_order' => $existingCount + $index,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                $existingCount++;
+
+            } catch (\Exception $e) {
+                Log::error('Product image upload failed: ' . $e->getMessage());
+            }
         }
     }
 
@@ -59,6 +68,7 @@ class ProductImageService
 
         $this->productImageRepository->delete($id);
 
+        // ─── Set next image as primary ─────────────
         if ($wasPrimary) {
             $next = ProductImage::where('product_id', $productId)
                 ->orderBy('sort_order')

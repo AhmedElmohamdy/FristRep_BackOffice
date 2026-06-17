@@ -6,52 +6,58 @@ use App\Models\Category;
 use App\Repositories\Interfaces\CategoryRepositoryInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class CategoryService
 {
     public function __construct(
         protected CategoryRepositoryInterface $categoryRepository,
         protected CloudinaryService $cloudinary,
-
-    ) {
-    }
+    ) {}
 
     public function getCategories(bool $archived = false, ?string $search = null): LengthAwarePaginator
     {
         return $this->categoryRepository->getAll(
             archived: $archived,
-            search: $search
+            search:   $search,
         );
     }
 
     public function createCategory(array $data): Category
     {
-        $tempPath = null;
+        $imageFile = null;
 
         if (isset($data['image']) && $data['image'] instanceof UploadedFile) {
-            // ─── Save temp first ──────────────────────
-            $stored = $data['image']->store('temp/uploads', 'local');
-            $tempPath = storage_path('app/' . $stored);
-            unset($data['image']); // don't save path in DB yet
+            $imageFile = $data['image'];
+            unset($data['image']);
         }
 
+        // ─── Create record ────────────────────────
         $category = $this->categoryRepository->create($data);
 
-        // ─── Dispatch upload job ──────────────────────
-        if ($tempPath) {
-            UploadSingleImageToCloudinary::dispatch(
-                'categories',
-                $category->id,
-                'image',
-                $tempPath,
-                'store/categories',
-                null,
-            );
+        // ─── Upload image directly ────────────────
+        if ($imageFile) {
+            try {
+                $url = $this->cloudinary->upload($imageFile, 'store/categories');
+
+                Log::info('Category image uploaded', ['url' => $url]);
+
+                // ─── Direct DB update (no repository) ─
+                DB::table('categories')
+                    ->where('id', $category->id)
+                    ->update(['image' => $url]);
+
+                $category->image = $url;
+
+            } catch (\Exception $e) {
+                Log::error('Category upload failed: ' . $e->getMessage());
+            }
         }
 
         return $category;
     }
+
     public function findCategory(string $id): Category
     {
         return $this->categoryRepository->findById($id);
@@ -59,29 +65,41 @@ class CategoryService
 
     public function updateCategory(Category $category, array $data): Category
     {
-        $tempPath = null;
-        $oldUrl = null;
+        $imageFile = null;
 
         if (isset($data['image']) && $data['image'] instanceof UploadedFile) {
-            $stored = $data['image']->store('temp/uploads', 'local');
-            $tempPath = storage_path('app/' . $stored);
-            $oldUrl = $category->image;
-            unset($data['image']);
-        } else {
-            unset($data['image']);
+            $imageFile = $data['image'];
         }
+        unset($data['image']); // always remove from data
 
-        $category = $this->categoryRepository->update($category, $data);
+        // ─── Update other fields ──────────────────
+        // Direct DB update to avoid repository findOrFail issues
+        DB::table('categories')
+            ->where('id', $category->id)
+            ->update(array_merge($data, ['updated_at' => now()]));
 
-        if ($tempPath) {
-            UploadSingleImageToCloudinary::dispatch(
-                'categories',
-                $category->id,
-                'image',
-                $tempPath,
-                'store/categories',
-                $oldUrl,
-            );
+        $category->fill($data);
+
+        // ─── Upload image ─────────────────────────
+        if ($imageFile) {
+            try {
+                if ($category->image) {
+                    $this->cloudinary->delete($category->image);
+                }
+
+                $url = $this->cloudinary->upload($imageFile, 'store/categories');
+
+                Log::info('Category image updated', ['url' => $url]);
+
+                DB::table('categories')
+                    ->where('id', $category->id)
+                    ->update(['image' => $url]);
+
+                $category->image = $url;
+
+            } catch (\Exception $e) {
+                Log::error('Category image update failed: ' . $e->getMessage());
+            }
         }
 
         return $category;
@@ -96,5 +114,4 @@ class CategoryService
     {
         $this->categoryRepository->restore($id);
     }
-
 }

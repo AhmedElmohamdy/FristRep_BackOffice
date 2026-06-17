@@ -6,19 +6,20 @@ use App\Http\Requests\Category\StoreCategoryRequest;
 use App\Http\Requests\Category\UpdateCategoryRequest;
 use App\Services\CategoryService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class CategoryController extends Controller
 {
     public function __construct(
-        protected CategoryService $categoryService
+        protected CategoryService $categoryService,
     ) {}
 
-    public function index(): View
+    public function index(Request $request): View
     {
         $categories = $this->categoryService->getCategories(
-            archived: request()->input('Archived') == 'true',
-            search: request()->input('search')
+            archived: $request->boolean('archived'),
+            search:   $request->input('search'),
         );
 
         return view('Categories.Index', compact('categories'));
@@ -31,7 +32,13 @@ class CategoryController extends Controller
 
     public function store(StoreCategoryRequest $request): RedirectResponse
     {
-        $this->categoryService->createCategory($request->validated());
+        $data = $request->validated();
+
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image');
+        }
+
+        $this->categoryService->createCategory($data);
 
         return redirect()
             ->route('categories.index')
@@ -41,13 +48,20 @@ class CategoryController extends Controller
     public function edit(string $id): View
     {
         $category = $this->categoryService->findCategory($id);
-
         return view('Categories.Edit', compact('category'));
     }
 
     public function update(UpdateCategoryRequest $request, string $id): RedirectResponse
     {
-        $this->categoryService->updateCategory($id, $request->validated());
+        $category = $this->categoryService->findCategory($id);
+
+        $data = $request->validated();
+
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image');
+        }
+
+        $this->categoryService->updateCategory($category, $data);
 
         return redirect()
             ->route('categories.index')
@@ -68,7 +82,7 @@ class CategoryController extends Controller
         $this->categoryService->restoreCategory($id);
 
         return redirect()
-            ->route('categories.index', ['Archived' => 'true'])
+            ->route('categories.index')
             ->with('success', 'Category restored successfully!');
     }
 }

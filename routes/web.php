@@ -65,6 +65,7 @@ Route::prefix('admin')
             Route::post('orders/{id}/payment-status', 'updatePaymentStatus')->name('orders.updatePaymentStatus');
             Route::delete('orders/{id}/archive', 'archive')->name('orders.archive');
             Route::post('orders/{id}/restore', 'restore')->name('orders.restore');
+        });
 
 
 
@@ -107,6 +108,6 @@ Route::prefix('admin')
             Route::post('reviews/{id}/approve', 'approve')->name('reviews.approve');
             Route::delete('reviews/{id}/reject', 'reject')->name('reviews.reject');
         });
-    });
+
 
 require __DIR__ . '/auth.php';

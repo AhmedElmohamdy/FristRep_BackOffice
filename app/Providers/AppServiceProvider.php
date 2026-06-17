@@ -26,7 +26,7 @@ use App\Repositories\Interfaces\DashboardRepositoryInterface;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
-
+use Illuminate\Support\Facades\Blade;
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
@@ -53,12 +53,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->configureRateLimiting();
-
-        \Illuminate\Support\Facades\Blade::directive('mediaUrl', function ($expression) {
-            return "<?php echo str_starts_with($expression, 'http')
-        ? $expression
-        : (\Illuminate\Support\Facades\Storage::url($expression)); ?>";
+        // ─── @mediaUrl directive ──────────────────
+        Blade::directive('mediaUrl', function ($expression) {
+            return "<?php echo mediaUrl({$expression}); ?>";
         });
     }
 
